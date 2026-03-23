@@ -16,6 +16,9 @@ export interface Wallet {
   spent: number;
   icon: string;
   color: string;
+  wallet_type: 'spending' | 'savings';
+  goal?: number;
+  saved: number;
   created_at?: string;
 }
 

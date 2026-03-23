@@ -45,6 +45,9 @@ class WalletBase(BaseModel):
     spent: float = 0
     icon: str = "wallet"
     color: str = "#10B981"
+    wallet_type: str = "spending"  # "spending" or "savings"
+    goal: Optional[float] = None  # Optional savings goal
+    saved: float = 0  # Amount saved (for savings wallets)
 
 class Wallet(WalletBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -79,6 +82,12 @@ class BudgetConfig(BaseModel):
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
 class SpendFromWallet(BaseModel):
+    wallet_id: str
+    amount: float
+    description: str
+    date: str  # ISO date string YYYY-MM-DD
+
+class AddToSavings(BaseModel):
     wallet_id: str
     amount: float
     description: str
@@ -237,6 +246,43 @@ async def spend_from_wallet(data: SpendFromWallet):
         )
     
     return {"message": "Expense recorded", "transaction": transaction.dict()}
+
+@api_router.post("/wallets/save", response_model=dict)
+async def add_to_savings(data: AddToSavings):
+    wallet = await db.wallets.find_one({"id": data.wallet_id})
+    if not wallet:
+        raise HTTPException(status_code=404, detail="Wallet not found")
+    
+    if wallet.get("wallet_type") != "savings":
+        raise HTTPException(status_code=400, detail="This is not a savings wallet")
+    
+    # Update wallet saved amount
+    new_saved = wallet.get("saved", 0) + data.amount
+    await db.wallets.update_one(
+        {"id": data.wallet_id},
+        {"$set": {"saved": new_saved}}
+    )
+    
+    # Create transaction (positive for savings)
+    transaction = Transaction(
+        description=data.description,
+        amount=data.amount,
+        date=data.date,
+        wallet_id=data.wallet_id,
+        category=f"Risparmio: {wallet.get('name', 'other')}"
+    )
+    await db.transactions.insert_one(transaction.dict())
+    
+    # Deduct from main balance (money moved to savings)
+    config = await db.budget_config.find_one({"id": "main_config"})
+    if config:
+        new_balance = max(0, config.get("remaining_balance", 0) - data.amount)
+        await db.budget_config.update_one(
+            {"id": "main_config"},
+            {"$set": {"remaining_balance": new_balance}}
+        )
+    
+    return {"message": "Savings added", "transaction": transaction.dict()}
 
 # ----- Expenses (Budget Items) -----
 @api_router.get("/expenses", response_model=List[Expense])

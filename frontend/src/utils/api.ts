@@ -82,6 +82,14 @@ export const api = {
     });
     return res.json();
   },
+  addToSavings: async (data: { wallet_id: string; amount: number; description: string; date: string }) => {
+    const res = await fetch(`${API_URL}/api/wallets/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    return res.json();
+  },
 
   // Expenses
   getExpenses: async () => {
